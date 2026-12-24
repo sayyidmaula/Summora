@@ -47,7 +47,6 @@ Summora/
 ├── models/                             # Adapter bobot LoRA (~1.4 MB/model) & hasil evaluasi
 ├── Paper/                              # Dokumentasi paper & sumber pre-trained model
 ├── addons/                             # Notebook eksperimen Google Colab terakhir
-├── presentasi/                         # Materi & panduan presentasi 10 menit
 └── tests/                              # Unit test untuk NLU, loader, dan tokenizer
 ```
 
