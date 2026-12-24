@@ -1,23 +1,24 @@
-# Panduan Presentasi 10 Menit — Summora (CPMK0503 UAS)
+# Panduan Presentasi Langsung di Streamlit (≤ 10 Menit) — Summora (CPMK0503 UAS)
 
-Gunakan alur presentasi berikut agar penyampaian tepat waktu (8–9 menit bicara + 1–2 menit buffer) dan mencakup seluruh poin penilaian dosen.
-
----
-
-## Pembagian Waktu (Total 10 Menit)
-
-| Menit | Bagian | Fokus Penyampaian | Media |
-| :---: | :--- | :--- | :--- |
-| **0:00 – 1:30** | **1. Latar Belakang & Produk** | Masalah *information overload* saat membaca paper panjang; kenalkan **Summora**, Conversational AI Agent Peringkas Dokumen Akademik. | Slide PDF (`presentasi/`) |
-| **1:30 – 3:00** | **2. Arsitektur NLU + NLG** | Jelaskan alur: User Query → **Modul NLU** (6 Intent + Slot Panjang/Bahasa) → **Context Retriever** → **Modul NLG** (Transformer Seq2Seq) → Respon. | Slide PDF / Tab 4 App |
-| **3:00 – 4:30** | **3. Pre-trained Model & Tokenisasi** | Mengapa **Cendol mT5-small** (`indonlp/cendol-mt5-small-inst`, ~300M param, ACL 2024) + tunjukkan cara kerja **SentencePiece** (tanda `▁`). | Tab 2 App (**Tokenisasi**) |
-| **4:30 – 7:30** | **4. Live Demo Aplikasi Streamlit** | Demo langsung di web Streamlit:<br>1) Pilih paper sampel Indonesia (atau upload PDF).<br>2) Klik **Ringkasan Lengkap** → buka *Trace NLU & NLG* (tunjukkan Intent, Confidence, Latency, Prompt).<br>3) Klik **TL;DR Poin Singkat** & tanya bebas (*"Apa metodenya?"*). | Tab 1 App (**Conversational Agent**) |
-| **7:30 – 9:00** | **5. Evaluasi Kuantitatif (ROUGE)** | Tunjukkan Tab 3 (**Evaluasi ROUGE**): bandingkan ringkasan model vs abstrak asli dengan skor **ROUGE-1, ROUGE-2, ROUGE-L**. | Tab 3 App (**ROUGE**) |
-| **9:00 – 10:00** | **6. Kesimpulan & Penutup** | Tekankan peran Generative AI (abstractive seq2seq dengan beam search), keterbatasan (panjang token input / komputasi CPU), dan rencana pengembangan. | Slide Penutup |
+Presentasi dilakukan **langsung di aplikasi web Streamlit** (`https://summora.streamlit.app/`) tanpa menggunakan slide PowerPoint.  
+Gunakan berkas PDF **`Summora_Skrip_Presentasi_Streamlit_10_Menit.pdf`** sebagai naskah baca utama.
 
 ---
 
-## Checklist Persiapan Sebelum Presentasi
-- [ ] Jalankan aplikasi Streamlit 5 menit sebelum giliran presentasi agar model `indonlp/cendol-mt5-small-inst` sudah ter-cache di RAM (sehingga saat demo responnya cepat).
-- [ ] Siapkan satu file PDF paper pendek jika dosen meminta uji upload PDF langsung.
-- [ ] Siapkan link GitHub (`https://github.com/sayyidmaula/Summora`) dan link Streamlit Cloud untuk ditempel di Padlet sebelum **Sabtu, 26 Desember 2026 pukul 23:59 WIB**.
+## Pembagian Waktu (Total 09:15 Menit)
+
+| Menit | Bagian | Fokus di Layar Streamlit |
+| :---: | :--- | :--- |
+| **0:00 – 0:55** | **1. Pembukaan & Tujuan CPMK0503** | Banner judul atas `https://summora.streamlit.app/` |
+| **0:55 – 2:45** | **2. Menu Kiri (Sidebar) & Preprocessing** | `Summora Control Panel`: pilihan 3 model, LoRA checkbox, Info Model, 3 submenu Sumber Dokumen, Statistik |
+| **2:45 – 5:00** | **3. Tab 1 — Conversational Agent** | Klik `Ringkasan Lengkap`, buka `Trace NLU & NLG Pipeline`, uji `TL;DR` / tanya metodologi |
+| **5:00 – 7:05** | **4. Tab 2 (Tokenisasi) & Tab 3 (ROUGE)** | Visualisasi chip SentencePiece `▁`, tabel Token IDs, lalu hitung skor ROUGE-1/2/L |
+| **7:05 – 8:25** | **5. Tab 4 — Arsitektur & Benchmark LoRA** | Diagram alur 4 tahap, 4.491 data scraping, tabel hasil LoRA fine-tuning, dan sitasi ACL 2024/2020 |
+| **8:25 – 9:15** | **6. Penutupan & Ajakan Tanya Jawab** | Rangkuman keterbatasan, tautan GitHub & Streamlit, salam penutup |
+
+---
+
+## Pengumpulan Padlet
+- **Batas Maksimal:** Sabtu, 26 Desember 2026, pukul 23:59 WIB
+- **Aplikasi Live:** `https://summora.streamlit.app/`
+- **GitHub:** `https://github.com/sayyidmaula/Summora`
