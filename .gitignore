@@ -1,0 +1,22 @@
+# Python / Environment
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Large raw datasets (>100 MB) - aplikasi menggunakan data/sample_papers.json yang ringan
+dataset_akademik_asli.csv
+*.parquet
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Backup & local scratch
+Backup/
+*.log

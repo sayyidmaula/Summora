@@ -1,0 +1,89 @@
+"""Document loading, cleaning, and chunking utilities for Summora."""
+
+from __future__ import annotations
+
+import io
+import math
+import re
+from typing import Dict, List
+
+
+def clean_academic_text(text: str) -> str:
+    """Normalize academic text by stripping dataset artifacts and excess whitespace."""
+    if not text:
+        return ""
+    # Remove arXiv dataset placeholders like @xcite, @xmath0, @xref
+    text = re.sub(r"@x(?:cite|math\d*|ref)", "", text)
+    # Collapse excessive spaces before punctuation
+    text = re.sub(r"\s+([.,;:!?])", r"\1", text)
+    # Normalize multiple newlines and spaces
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
+
+
+def load_text_from_file(uploaded_file) -> str:
+    """Extract plain text from an uploaded PDF, TXT, or Markdown file-like object."""
+    name = getattr(uploaded_file, "name", "").lower()
+    raw_bytes = uploaded_file.read()
+
+    if name.endswith(".pdf"):
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        pages: List[str] = []
+        for page in reader.pages:
+            page_text = page.extract_text() or ""
+            if page_text.strip():
+                pages.append(page_text)
+        return clean_academic_text("\n\n".join(pages))
+
+    for encoding in ("utf-8", "latin-1"):
+        try:
+            return clean_academic_text(raw_bytes.decode(encoding))
+        except UnicodeDecodeError:
+            continue
+    return clean_academic_text(raw_bytes.decode("utf-8", errors="ignore"))
+
+
+def get_document_stats(text: str) -> Dict[str, int | float]:
+    """Compute basic readability and length statistics for a document."""
+    cleaned = text.strip()
+    if not cleaned:
+        return {"words": 0, "chars": 0, "sentences": 0, "reading_minutes": 0.0}
+
+    words = len(cleaned.split())
+    sentences = len([s for s in re.split(r"[.!?]+", cleaned) if s.strip()])
+    reading_minutes = round(max(0.1, words / 200.0), 1)
+    return {
+        "words": words,
+        "chars": len(cleaned),
+        "sentences": sentences,
+        "reading_minutes": reading_minutes,
+    }
+
+
+def split_into_sentences(text: str) -> List[str]:
+    """Split text into clean sentences suitable for retrieval and chunking."""
+    raw_sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    return [s.strip() for s in raw_sentences if len(s.strip()) > 15]
+
+
+def chunk_text_by_words(text: str, max_words: int = 380, overlap_words: int = 40) -> List[str]:
+    """Split long documents into overlapping word chunks for seq2seq inference."""
+    words = text.split()
+    if len(words) <= max_words:
+        return [text]
+
+    chunks: List[str] = []
+    step = max(1, max_words - overlap_words)
+    total_chunks = math.ceil(len(words) / step)
+    for idx in range(total_chunks):
+        start = idx * step
+        end = start + max_words
+        chunk = " ".join(words[start:end])
+        if chunk.strip():
+            chunks.append(chunk)
+        if end >= len(words):
+            break
+    return chunks
