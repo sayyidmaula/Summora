@@ -13,9 +13,10 @@ import streamlit as st
 from src.agent import AgentTurnResult, SummoraAgent
 from src.doc_loader import clean_academic_text, get_document_stats, load_text_from_file
 from src.nlu import SummoraNLU
-from src.summarizer import SUPPORTED_MODELS, SummoraTransformerEngine
+from src.summarizer import SUPPORTED_MODELS, SummoraTransformerEngine, load_finetune_reports
 
 DATA_PATH = Path(__file__).parent / "data" / "sample_papers.json"
+SCRAPPING_STATS_PATH = Path(__file__).parent / "scrapping" / "data" / "dataset_stats.json"
 
 st.set_page_config(
     page_title="Summora | Academic AI Summarizer Agent",
@@ -90,9 +91,9 @@ def load_sample_papers() -> List[Dict[str, str]]:
 
 
 @st.cache_resource(show_spinner="Memuat model Transformer & Tokenizer (hanya sekali di awal)...")
-def get_cached_engine(model_name: str) -> SummoraTransformerEngine:
+def get_cached_engine(model_name: str, use_lora: bool = True) -> SummoraTransformerEngine:
     """Cache the Hugging Face model and tokenizer across Streamlit reruns."""
-    engine = SummoraTransformerEngine(model_name=model_name)
+    engine = SummoraTransformerEngine(model_name=model_name, use_lora=use_lora)
     engine.load_tokenizer()
     return engine
 
@@ -107,6 +108,7 @@ def init_session_state() -> None:
         "cached_summary": "",
         "pending_prompt": None,
         "selected_model": "indonlp/cendol-mt5-small-inst",
+        "use_lora": True,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -188,11 +190,21 @@ with st.sidebar:
         st.session_state.selected_model = selected_model
 
     model_meta = SUPPORTED_MODELS[selected_model]
+    adapter_exists = (Path(model_meta.get("adapter_dir", "")) / "adapter_config.json").exists()
+    use_lora = st.checkbox(
+        "Gunakan Adapter Fine-Tuned (LoRA)",
+        value=st.session_state.use_lora if adapter_exists else False,
+        disabled=not adapter_exists,
+        help="Menggunakan bobot LoRA hasil fine-tuning pada korpus akademik scraping.",
+    )
+    st.session_state.use_lora = use_lora
+
     with st.expander("Info Model Terpilih", expanded=False):
         st.markdown(f"- **ID HuggingFace:** `{selected_model}`")
         st.markdown(f"- **Arsitektur:** {model_meta['family']}")
         st.markdown(f"- **Ukuran:** {model_meta['params']}")
         st.markdown(f"- **Tokenizer:** {model_meta['tokenizer_algo']}")
+        st.markdown(f"- **Adapter LoRA:** `{'Aktif (' + model_meta['adapter_dir'] + ')' if (use_lora and adapter_exists) else 'Base Pre-trained'}`")
         st.markdown(f"- **Referensi:** {model_meta['paper']}")
 
     st.divider()
@@ -294,7 +306,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-engine = get_cached_engine(selected_model)
+engine = get_cached_engine(selected_model, use_lora=st.session_state.use_lora)
 agent = sync_agent(engine)
 
 tab_chat, tab_tok, tab_rouge, tab_arch = st.tabs(
@@ -496,6 +508,35 @@ with tab_arch:
         language="text",
     )
 
+    st.subheader("Benchmark Fine-Tuning Multi-Model (Dataset Scraping + LoRA)")
+    if SCRAPPING_STATS_PATH.exists():
+        ds_stats = json.loads(SCRAPPING_STATS_PATH.read_text(encoding="utf-8"))
+        s1, s2, s3, s4 = st.columns(4)
+        s1.metric("Total Korpus Scraping", f"{ds_stats.get('total', 0):,}")
+        s2.metric("Data Latih (Train)", f"{ds_stats.get('train', 0):,}")
+        s3.metric("Data Validasi (Val)", f"{ds_stats.get('val', 0):,}")
+        s4.metric("Artikel Indonesia", f"{ds_stats.get('id_count', 0):,}")
+
+    ft_reports = load_finetune_reports()
+    if ft_reports:
+        rows = []
+        for rep in ft_reports:
+            base = rep.get("baseline", {})
+            after = rep.get("after_finetune", {})
+            rows.append(
+                {
+                    "Model Base": rep.get("base_model"),
+                    "Trainable Params": f"{rep.get('trainable_params', 0):,} ({rep.get('trainable_pct', 0)}%)",
+                    "Sampel Train": rep.get("train_samples"),
+                    "Val Loss (Before)": base.get("val_loss"),
+                    "Val Loss (After)": after.get("val_loss"),
+                    "ROUGE-1 (After)": f"{after.get('rouge1', 0)}%",
+                    "ROUGE-L (After)": f"{after.get('rougeL', 0)}%",
+                    "Waktu (dtk)": rep.get("train_seconds"),
+                }
+            )
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
     st.subheader("Sumber Pre-trained Model & Sitasi Akademik")
     st.markdown(
         """
@@ -505,8 +546,8 @@ with tab_arch:
    * **Tokenizer:** SentencePiece (Unigram, kosakata 250.100 token).
    * **Paper Ilmiah:** Cahyawijaya, S., Lovenia, H., Koto, F., Putri, R. A., et al. (2024). *Cendol: Open Instruction-tuned Generative Large Language Models for Indonesian Languages*. **Proceedings of ACL 2024**, [aclanthology.org/2024.acl-long.796](https://aclanthology.org/2024.acl-long.796/).
 
-2. **DistilBART (`sshleifer/distilbart-cnn-12-6`)** — *Model Pembanding Bahasa Inggris*
-   * **Repositori Hugging Face:** [https://huggingface.co/sshleifer/distilbart-cnn-12-6](https://huggingface.co/sshleifer/distilbart-cnn-12-6)
-   * **Paper Ilmiah:** Lewis, M., et al. (2020). *BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension*. **ACL 2020**; & Shleifer, S., & Rush, A. M. (2020). *Pre-trained Summarization Distillation*.
+2. **BART Large CNN (`facebook/bart-large-cnn`)** — *Model Pembanding Bahasa Inggris*
+   * **Repositori Hugging Face:** [https://huggingface.co/facebook/bart-large-cnn](https://huggingface.co/facebook/bart-large-cnn)
+   * **Paper Ilmiah:** Lewis, M., et al. (2020). *BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension*. **ACL 2020**.
         """
     )

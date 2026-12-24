@@ -1,0 +1,57 @@
+{
+  "base_model": "facebook/bart-large-cnn",
+  "adapter_dir": "models\\bart-large-cnn-lora",
+  "device": "cpu",
+  "train_samples": 120,
+  "val_samples": 24,
+  "epochs": 2,
+  "lora_r": 16,
+  "trainable_params": 2359296,
+  "total_params": 408649728,
+  "trainable_pct": 0.5773,
+  "train_seconds": 631.21,
+  "baseline": {
+    "val_loss": 3.4498,
+    "rouge1": 28.83,
+    "rouge2": 10.46,
+    "rougeL": 17.47
+  },
+  "after_finetune": {
+    "val_loss": 3.1126,
+    "rouge1": 28.85,
+    "rouge2": 6.12,
+    "rougeL": 15.29
+  },
+  "step_history": [
+    {
+      "epoch": 1,
+      "step": 5,
+      "train_loss": 3.2033
+    },
+    {
+      "epoch": 1,
+      "step": 10,
+      "train_loss": 3.3279
+    },
+    {
+      "epoch": 1,
+      "step": 15,
+      "train_loss": 3.1582
+    },
+    {
+      "epoch": 2,
+      "step": 20,
+      "train_loss": 3.0721
+    },
+    {
+      "epoch": 2,
+      "step": 25,
+      "train_loss": 3.0004
+    },
+    {
+      "epoch": 2,
+      "step": 30,
+      "train_loss": 2.9078
+    }
+  ]
+}

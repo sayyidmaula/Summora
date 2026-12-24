@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import gc
 import importlib.util
+import json
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import torch
@@ -19,6 +21,7 @@ SUPPORTED_MODELS: Dict[str, Dict[str, str]] = {
         "paper": "Cahyawijaya et al. (ACL 2024) - Cendol: Open Instruction-tuned Generative LLMs for Indonesian Languages",
         "hf_url": "https://huggingface.co/indonlp/cendol-mt5-small-inst",
         "prompt_style": "instruct",
+        "adapter_dir": "models/cendol-mt5-small-inst-lora",
     },
     "indonlp/cendol-mt5-small-chat": {
         "label": "Cendol mT5-small Chat",
@@ -28,27 +31,41 @@ SUPPORTED_MODELS: Dict[str, Dict[str, str]] = {
         "paper": "Cahyawijaya et al. (ACL 2024) - Cendol: Open Instruction-tuned Generative LLMs for Indonesian Languages",
         "hf_url": "https://huggingface.co/indonlp/cendol-mt5-small-chat",
         "prompt_style": "instruct",
+        "adapter_dir": "models/cendol-mt5-small-chat-lora",
     },
-    "sshleifer/distilbart-cnn-12-6": {
-        "label": "DistilBART CNN-12-6 (English Baseline)",
-        "family": "BART Seq2Seq Distilled",
-        "params": "~306M Parameter",
+    "facebook/bart-large-cnn": {
+        "label": "BART Large CNN (English Academic Baseline)",
+        "family": "BART Seq2Seq Transformer",
+        "params": "~406M Parameter",
         "tokenizer_algo": "Byte-Level BPE (Vocab 50.265)",
-        "paper": "Lewis et al. (ACL 2020) & Shleifer & Rush (2020)",
-        "hf_url": "https://huggingface.co/sshleifer/distilbart-cnn-12-6",
+        "paper": "Lewis et al. (ACL 2020) - BART: Denoising Seq2Seq Pre-training",
+        "hf_url": "https://huggingface.co/facebook/bart-large-cnn",
         "prompt_style": "raw",
+        "adapter_dir": "models/bart-large-cnn-lora",
     },
 }
+
+
+def load_finetune_reports(summary_path: Path = Path("models/finetune_summary.json")) -> List[Dict[str, Any]]:
+    """Load saved LoRA fine-tuning metrics reports if available."""
+    if not summary_path.exists():
+        return []
+    try:
+        return json.loads(summary_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
 
 
 class SummoraTransformerEngine:
     """Wrapper around Hugging Face Seq2Seq Transformers (Cendol mT5-small & DistilBART)."""
 
-    def __init__(self, model_name: str = "indonlp/cendol-mt5-small-inst") -> None:
+    def __init__(self, model_name: str = "indonlp/cendol-mt5-small-inst", use_lora: bool = True) -> None:
         if model_name not in SUPPORTED_MODELS:
             raise ValueError(f"Model tidak didukung: {model_name}")
         self.model_name = model_name
         self.meta = SUPPORTED_MODELS[model_name]
+        self.use_lora = use_lora
+        self.active_adapter: Optional[str] = None
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.tokenizer: Optional[Any] = None
         self.model: Optional[Any] = None
@@ -72,11 +89,26 @@ class SummoraTransformerEngine:
             if self.device == "cuda":
                 load_kwargs["torch_dtype"] = torch.float16
             try:
-                self.model = AutoModelForSeq2SeqLM.from_pretrained(
+                base_model = AutoModelForSeq2SeqLM.from_pretrained(
                     self.model_name, local_files_only=True, **load_kwargs
                 )
             except OSError:
-                self.model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name, **load_kwargs)
+                base_model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name, **load_kwargs)
+
+            adapter_path = Path(self.meta.get("adapter_dir", ""))
+            if (
+                self.use_lora
+                and (adapter_path / "adapter_config.json").exists()
+                and importlib.util.find_spec("peft") is not None
+            ):
+                from peft import PeftModel
+
+                self.model = PeftModel.from_pretrained(base_model, str(adapter_path))
+                self.active_adapter = str(adapter_path)
+            else:
+                self.model = base_model
+                self.active_adapter = None
+
             self.model.to(self.device)
             self.model.eval()
             gc.collect()

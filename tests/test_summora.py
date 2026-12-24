@@ -7,7 +7,7 @@ from pathlib import Path
 from src.agent import SummoraAgent
 from src.doc_loader import chunk_text_by_words, clean_academic_text, get_document_stats
 from src.nlu import SummoraNLU
-from src.summarizer import SUPPORTED_MODELS, SummoraTransformerEngine
+from src.summarizer import SUPPORTED_MODELS, SummoraTransformerEngine, load_finetune_reports
 
 
 class DummyEngine(SummoraTransformerEngine):
@@ -65,9 +65,19 @@ class TestSummoraCore(unittest.TestCase):
         self.assertIn("Ringkasan Komprehensif", turn.reply)
         self.assertIn("Jelaskan inti penelitian", turn.prompt_used)
 
-    def test_supported_models_include_cendol(self) -> None:
+    def test_supported_models_include_cendol_and_bart(self) -> None:
         self.assertIn("indonlp/cendol-mt5-small-inst", SUPPORTED_MODELS)
         self.assertIn("indonlp/cendol-mt5-small-chat", SUPPORTED_MODELS)
+        self.assertIn("facebook/bart-large-cnn", SUPPORTED_MODELS)
+
+    def test_scrapping_corpus_and_finetune_reports(self) -> None:
+        stats_path = Path(__file__).resolve().parent.parent / "scrapping" / "data" / "dataset_stats.json"
+        self.assertTrue(stats_path.exists())
+        stats = json.loads(stats_path.read_text(encoding="utf-8"))
+        self.assertGreater(stats["total"], 1000)
+
+        reports = load_finetune_reports(Path(__file__).resolve().parent.parent / "models" / "finetune_summary.json")
+        self.assertEqual(len(reports), 3)
 
 
 if __name__ == "__main__":

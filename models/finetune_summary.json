@@ -1,0 +1,193 @@
+[
+  {
+    "base_model": "indonlp/cendol-mt5-small-inst",
+    "adapter_dir": "models\\cendol-mt5-small-inst-lora",
+    "device": "cpu",
+    "train_samples": 160,
+    "val_samples": 24,
+    "epochs": 2,
+    "lora_r": 16,
+    "trainable_params": 688128,
+    "total_params": 300864896,
+    "trainable_pct": 0.2287,
+    "train_seconds": 317.3,
+    "baseline": {
+      "val_loss": 3.764,
+      "rouge1": 16.58,
+      "rouge2": 12.01,
+      "rougeL": 14.45
+    },
+    "after_finetune": {
+      "val_loss": 3.2327,
+      "rouge1": 23.63,
+      "rouge2": 16.94,
+      "rougeL": 20.42
+    },
+    "step_history": [
+      {
+        "epoch": 1,
+        "step": 5,
+        "train_loss": 3.8702
+      },
+      {
+        "epoch": 1,
+        "step": 10,
+        "train_loss": 3.8039
+      },
+      {
+        "epoch": 1,
+        "step": 15,
+        "train_loss": 3.6631
+      },
+      {
+        "epoch": 1,
+        "step": 20,
+        "train_loss": 3.6669
+      },
+      {
+        "epoch": 2,
+        "step": 25,
+        "train_loss": 3.2873
+      },
+      {
+        "epoch": 2,
+        "step": 30,
+        "train_loss": 3.4837
+      },
+      {
+        "epoch": 2,
+        "step": 35,
+        "train_loss": 3.4428
+      },
+      {
+        "epoch": 2,
+        "step": 40,
+        "train_loss": 3.4196
+      }
+    ]
+  },
+  {
+    "base_model": "indonlp/cendol-mt5-small-chat",
+    "adapter_dir": "models\\cendol-mt5-small-chat-lora",
+    "device": "cpu",
+    "train_samples": 160,
+    "val_samples": 24,
+    "epochs": 2,
+    "lora_r": 16,
+    "trainable_params": 688128,
+    "total_params": 300864896,
+    "trainable_pct": 0.2287,
+    "train_seconds": 295.61,
+    "baseline": {
+      "val_loss": 3.2367,
+      "rouge1": 18.81,
+      "rouge2": 17.23,
+      "rougeL": 18.43
+    },
+    "after_finetune": {
+      "val_loss": 3.0932,
+      "rouge1": 23.37,
+      "rouge2": 16.76,
+      "rougeL": 19.51
+    },
+    "step_history": [
+      {
+        "epoch": 1,
+        "step": 5,
+        "train_loss": 3.285
+      },
+      {
+        "epoch": 1,
+        "step": 10,
+        "train_loss": 3.4019
+      },
+      {
+        "epoch": 1,
+        "step": 15,
+        "train_loss": 3.3833
+      },
+      {
+        "epoch": 1,
+        "step": 20,
+        "train_loss": 3.3773
+      },
+      {
+        "epoch": 2,
+        "step": 25,
+        "train_loss": 2.9587
+      },
+      {
+        "epoch": 2,
+        "step": 30,
+        "train_loss": 3.0639
+      },
+      {
+        "epoch": 2,
+        "step": 35,
+        "train_loss": 3.2557
+      },
+      {
+        "epoch": 2,
+        "step": 40,
+        "train_loss": 3.2254
+      }
+    ]
+  },
+  {
+    "base_model": "facebook/bart-large-cnn",
+    "adapter_dir": "models\\bart-large-cnn-lora",
+    "device": "cpu",
+    "train_samples": 120,
+    "val_samples": 24,
+    "epochs": 2,
+    "lora_r": 16,
+    "trainable_params": 2359296,
+    "total_params": 408649728,
+    "trainable_pct": 0.5773,
+    "train_seconds": 631.21,
+    "baseline": {
+      "val_loss": 3.4498,
+      "rouge1": 28.83,
+      "rouge2": 10.46,
+      "rougeL": 17.47
+    },
+    "after_finetune": {
+      "val_loss": 3.1126,
+      "rouge1": 28.85,
+      "rouge2": 6.12,
+      "rougeL": 15.29
+    },
+    "step_history": [
+      {
+        "epoch": 1,
+        "step": 5,
+        "train_loss": 3.2033
+      },
+      {
+        "epoch": 1,
+        "step": 10,
+        "train_loss": 3.3279
+      },
+      {
+        "epoch": 1,
+        "step": 15,
+        "train_loss": 3.1582
+      },
+      {
+        "epoch": 2,
+        "step": 20,
+        "train_loss": 3.0721
+      },
+      {
+        "epoch": 2,
+        "step": 25,
+        "train_loss": 3.0004
+      },
+      {
+        "epoch": 2,
+        "step": 30,
+        "train_loss": 2.9078
+      }
+    ]
+  }
+]

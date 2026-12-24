@@ -1,0 +1,67 @@
+{
+  "base_model": "indonlp/cendol-mt5-small-inst",
+  "adapter_dir": "models\\cendol-mt5-small-inst-lora",
+  "device": "cpu",
+  "train_samples": 160,
+  "val_samples": 24,
+  "epochs": 2,
+  "lora_r": 16,
+  "trainable_params": 688128,
+  "total_params": 300864896,
+  "trainable_pct": 0.2287,
+  "train_seconds": 317.3,
+  "baseline": {
+    "val_loss": 3.764,
+    "rouge1": 16.58,
+    "rouge2": 12.01,
+    "rougeL": 14.45
+  },
+  "after_finetune": {
+    "val_loss": 3.2327,
+    "rouge1": 23.63,
+    "rouge2": 16.94,
+    "rougeL": 20.42
+  },
+  "step_history": [
+    {
+      "epoch": 1,
+      "step": 5,
+      "train_loss": 3.8702
+    },
+    {
+      "epoch": 1,
+      "step": 10,
+      "train_loss": 3.8039
+    },
+    {
+      "epoch": 1,
+      "step": 15,
+      "train_loss": 3.6631
+    },
+    {
+      "epoch": 1,
+      "step": 20,
+      "train_loss": 3.6669
+    },
+    {
+      "epoch": 2,
+      "step": 25,
+      "train_loss": 3.2873
+    },
+    {
+      "epoch": 2,
+      "step": 30,
+      "train_loss": 3.4837
+    },
+    {
+      "epoch": 2,
+      "step": 35,
+      "train_loss": 3.4428
+    },
+    {
+      "epoch": 2,
+      "step": 40,
+      "train_loss": 3.4196
+    }
+  ]
+}

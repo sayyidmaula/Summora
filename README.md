@@ -11,7 +11,7 @@ Proyek ini dikembangkan untuk memenuhi **Asesmen CPMK0503 (UAS) Mata Kuliah Natu
 1. **Conversational AI Agent (NLU + NLG Pipeline):**
    - **Modul NLU (`src/nlu.py`):** Klasifikasi 6 kategori intent (*Ringkasan Lengkap*, *TL;DR Poin Singkat*, *Tanya Metodologi*, *Tanya Temuan & Kesimpulan*, *Tanya Konten Bebas*, *Bantuan*) serta ekstraksi slot panjang keluaran dan bahasa (`id` / `en`).
    - **Context Chunking & Lexical Retrieval (`src/agent.py`, `src/doc_loader.py`):** Memilih bagian dokumen yang paling relevan dengan pertanyaan pengguna dan menangani dokumen panjang melalui chunking.
-   - **Modul NLG Transformer (`src/summarizer.py`):** Menggunakan **Cendol mT5-small** (`indonlp/cendol-mt5-small-inst` & `indonlp/cendol-mt5-small-chat`) serta pembanding **DistilBART** (`sshleifer/distilbart-cnn-12-6`) dengan *Beam Search* (`num_beams=4`) dan *N-gram blocking*.
+   - **Modul NLG Transformer (`src/summarizer.py`):** Menggunakan **Cendol mT5-small** (`indonlp/cendol-mt5-small-inst` & `indonlp/cendol-mt5-small-chat`) serta pembanding **BART** (`facebook/bart-large-cnn`) dengan *Beam Search* dan *N-gram blocking*.
 2. **Inspeksi Tokenisasi Interaktif:**
    - Memvisualisasikan pemecahan *subword tokens* menggunakan **SentencePiece (Unigram)** pada mT5 (`▁`) atau **Byte-Level BPE** pada BART (`Ġ`), lengkap dengan *Token IDs*, *Attention Mask*, *Fertility Ratio*, dan verifikasi *decoding*.
 3. **Evaluasi Kuantitatif Otomatis (ROUGE):**
@@ -36,6 +36,15 @@ Summora/
 │   └── doc_loader.py                   # Ekstraksi PDF/TXT, pembersihan teks, & chunking
 ├── data/
 │   └── sample_papers.json              # 5 sampel dokumen akademik (Indonesia & Inggris)
+├── scrapping/
+│   ├── scrape_openalex_id.py           # Scraper 1.200+ artikel akademik Indonesia (OpenAlex API)
+│   ├── scrape_arxiv.py                 # Scraper paper CS/AI/ML/Stat (arXiv Atom API)
+│   ├── build_training_corpus.py        # Penggabung korpus latih & validasi (4.491 sampel)
+│   └── data/                           # Dataset hasil scraping (train/val JSONL & stats)
+├── finetune/
+│   ├── train_lora.py                   # Pipeline multi-model LoRA (PEFT) Fine-Tuning
+│   └── Summora_FineTuning_Colab.ipynb  # Notebook full-dataset fine-tuning di Colab T4 GPU
+├── models/                             # Adapter bobot LoRA (~1.4 MB/model) & hasil evaluasi
 ├── Paper/                              # Dokumentasi paper & sumber pre-trained model
 ├── addons/                             # Notebook eksperimen Google Colab terakhir
 ├── presentasi/                         # Materi & panduan presentasi 10 menit
@@ -77,5 +86,5 @@ Summora/
 
 - **Cendol mT5-small (`indonlp/cendol-mt5-small-inst`):**  
   Cahyawijaya, S., Lovenia, H., Koto, F., Putri, R. A., et al. (2024). *Cendol: Open Instruction-tuned Generative Large Language Models for Indonesian Languages*. ACL 2024.
-- **BART / DistilBART (`sshleifer/distilbart-cnn-12-6`):**  
+- **BART (`facebook/bart-large-cnn`):**  
   Lewis, M., et al. (2020). *BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension*. ACL 2020.
