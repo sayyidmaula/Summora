@@ -7,7 +7,12 @@ from pathlib import Path
 from src.agent import SummoraAgent
 from src.doc_loader import chunk_text_by_words, clean_academic_text, get_document_stats
 from src.nlu import SummoraNLU
-from src.summarizer import SUPPORTED_MODELS, SummoraTransformerEngine, load_finetune_reports
+from src.summarizer import (
+    SUPPORTED_MODELS,
+    SummoraTransformerEngine,
+    extractive_fallback_summary,
+    load_finetune_reports,
+)
 
 
 class DummyEngine(SummoraTransformerEngine):
@@ -78,6 +83,24 @@ class TestSummoraCore(unittest.TestCase):
 
         reports = load_finetune_reports(Path(__file__).resolve().parent.parent / "models" / "finetune_summary.json")
         self.assertEqual(len(reports), 3)
+
+    def test_cloud_low_memory_mode_no_crash(self) -> None:
+        engine = SummoraTransformerEngine(
+            model_name="indonlp/cendol-mt5-small-inst",
+            cloud_safe_mode=True,
+            hf_token=None,
+        )
+        self.assertEqual(engine.backend_mode, "cloud_extractive")
+        sample_text = (
+            "Pertumbuhan publikasi ilmiah membuat mahasiswa mengalami kelebihan informasi. "
+            "Summora mengintegrasikan modul NLU dan NLG berbasis Cendol mT5-small. "
+            "Evaluasi ROUGE membuktikan ringkasan yang dihasilkan akurat dan relevan. "
+            "Sistem dapat diakses langsung melalui antarmuka web Streamlit."
+        )
+        summary = extractive_fallback_summary(sample_text, max_sentences=2)
+        self.assertTrue(len(summary) > 30)
+        out = engine.generate_text(f"Ringkaslah:\n\n{sample_text}\n\nRingkasan:", max_new_tokens=100)
+        self.assertTrue(len(out) > 30)
 
 
 if __name__ == "__main__":

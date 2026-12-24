@@ -13,7 +13,13 @@ import streamlit as st
 from src.agent import AgentTurnResult, SummoraAgent
 from src.doc_loader import clean_academic_text, get_document_stats, load_text_from_file
 from src.nlu import SummoraNLU
-from src.summarizer import SUPPORTED_MODELS, SummoraTransformerEngine, load_finetune_reports
+from src.summarizer import (
+    SUPPORTED_MODELS,
+    SummoraTransformerEngine,
+    get_available_ram_gb,
+    is_low_memory_environment,
+    load_finetune_reports,
+)
 
 DATA_PATH = Path(__file__).parent / "data" / "sample_papers.json"
 SCRAPPING_STATS_PATH = Path(__file__).parent / "scrapping" / "data" / "dataset_stats.json"
@@ -90,11 +96,28 @@ def load_sample_papers() -> List[Dict[str, str]]:
     return json.loads(DATA_PATH.read_text(encoding="utf-8"))
 
 
-@st.cache_resource(show_spinner="Memuat model Transformer & Tokenizer (hanya sekali di awal)...")
+def _read_optional_hf_token() -> str | None:
+    """Safely read HF_TOKEN from Streamlit secrets if deployed on cloud."""
+    try:
+        tok = st.secrets.get("HF_TOKEN", "")
+        return str(tok).strip() or None
+    except Exception:
+        return None
+
+
+@st.cache_resource(show_spinner="Menyiapkan mesin Summora...")
 def get_cached_engine(model_name: str, use_lora: bool = True) -> SummoraTransformerEngine:
-    """Cache the Hugging Face model and tokenizer across Streamlit reruns."""
-    engine = SummoraTransformerEngine(model_name=model_name, use_lora=use_lora)
-    engine.load_tokenizer()
+    """Cache the engine across Streamlit reruns without eagerly loading heavy weights on low-RAM cloud."""
+    low_mem = is_low_memory_environment()
+    hf_token = _read_optional_hf_token()
+    engine = SummoraTransformerEngine(
+        model_name=model_name,
+        use_lora=use_lora,
+        hf_token=hf_token,
+        cloud_safe_mode=low_mem,
+    )
+    if not low_mem:
+        engine.load_tokenizer()
     return engine
 
 
@@ -206,6 +229,13 @@ with st.sidebar:
         st.markdown(f"- **Tokenizer:** {model_meta['tokenizer_algo']}")
         st.markdown(f"- **Adapter LoRA:** `{'Aktif (' + model_meta['adapter_dir'] + ')' if (use_lora and adapter_exists) else 'Base Pre-trained'}`")
         st.markdown(f"- **Referensi:** {model_meta['paper']}")
+
+    ram_gb = get_available_ram_gb()
+    if is_low_memory_environment():
+        mode_badge = "HF Inference API" if _read_optional_hf_token() else "Cloud Hemat RAM"
+        st.caption(f"⚙️ **Mode Eksekusi:** `{mode_badge}` (RAM host: {ram_gb} GB)")
+    else:
+        st.caption(f"⚙️ **Mode Eksekusi:** `Local PyTorch + LoRA` (RAM host: {ram_gb} GB)")
 
     st.divider()
     st.markdown("### 📄 Sumber Dokumen Akademik")
