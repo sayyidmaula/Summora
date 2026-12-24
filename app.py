@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import html
 import json
 from pathlib import Path
@@ -19,7 +20,10 @@ from src.summarizer import (
     get_available_ram_gb,
     is_low_memory_environment,
     load_finetune_reports,
+    resolve_project_path,
 )
+
+MAX_CHAT_TURNS = 30
 
 DATA_PATH = Path(__file__).parent / "data" / "sample_papers.json"
 SCRAPPING_STATS_PATH = Path(__file__).parent / "scrapping" / "data" / "dataset_stats.json"
@@ -88,7 +92,7 @@ CUSTOM_CSS = """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
-@st.cache_data
+@st.cache_data(max_entries=1)
 def load_sample_papers() -> List[Dict[str, str]]:
     """Load curated bilingual sample papers from local JSON."""
     if not DATA_PATH.exists():
@@ -105,9 +109,9 @@ def _read_optional_hf_token() -> str | None:
         return None
 
 
-@st.cache_resource(show_spinner="Menyiapkan mesin Summora...")
+@st.cache_resource(max_entries=1, show_spinner="Menyiapkan mesin Summora...")
 def get_cached_engine(model_name: str, use_lora: bool = True) -> SummoraTransformerEngine:
-    """Cache the engine across Streamlit reruns without eagerly loading heavy weights on low-RAM cloud."""
+    """Cache at most one engine across reruns to stay safely inside Streamlit Cloud's 1 GB RAM limit."""
     low_mem = is_low_memory_environment()
     hf_token = _read_optional_hf_token()
     engine = SummoraTransformerEngine(
@@ -118,6 +122,7 @@ def get_cached_engine(model_name: str, use_lora: bool = True) -> SummoraTransfor
     )
     if not low_mem:
         engine.load_tokenizer()
+    gc.collect()
     return engine
 
 
@@ -161,8 +166,9 @@ def render_turn_trace(turn: AgentTurnResult) -> None:
         c3.metric("Output Format", str(turn.nlu.parameters.get("format", "-")))
         c4.metric("Latensi", f"{turn.latency_seconds} dtk")
 
+        backend_info = f" | **Backend:** `{turn.backend_mode}`" if getattr(turn, "backend_mode", "") else ""
         st.caption(
-            f"**Model Aktif:** `{turn.model_name}` | "
+            f"**Model Aktif:** `{turn.model_name}`{backend_info} | "
             f"**Slot Bahasa:** `{turn.nlu.parameters.get('output_lang')}` | "
             f"**Max New Tokens:** `{turn.nlu.parameters.get('max_new_tokens')}` | "
             f"**Kata Kunci NLU:** {', '.join(turn.nlu.matched_keywords) or '-'}"
@@ -213,7 +219,7 @@ with st.sidebar:
         st.session_state.selected_model = selected_model
 
     model_meta = SUPPORTED_MODELS[selected_model]
-    adapter_exists = (Path(model_meta.get("adapter_dir", "")) / "adapter_config.json").exists()
+    adapter_exists = (resolve_project_path(model_meta.get("adapter_dir", "")) / "adapter_config.json").exists()
     use_lora = st.checkbox(
         "Gunakan Adapter Fine-Tuned (LoRA)",
         value=st.session_state.use_lora if adapter_exists else False,
@@ -233,9 +239,9 @@ with st.sidebar:
     ram_gb = get_available_ram_gb()
     if is_low_memory_environment():
         mode_badge = "HF Inference API" if _read_optional_hf_token() else "Cloud Hemat RAM"
-        st.caption(f"⚙️ **Mode Eksekusi:** `{mode_badge}` (RAM host: {ram_gb} GB)")
+        st.caption(f"⚙️ **Mode Eksekusi:** `{mode_badge}` (RAM tersedia: {ram_gb} GB)")
     else:
-        st.caption(f"⚙️ **Mode Eksekusi:** `Local PyTorch + LoRA` (RAM host: {ram_gb} GB)")
+        st.caption(f"⚙️ **Mode Eksekusi:** `Local PyTorch + LoRA` (RAM tersedia: {ram_gb} GB)")
 
     st.divider()
     st.markdown("### 📄 Sumber Dokumen Akademik")
@@ -395,6 +401,8 @@ with tab_chat:
             render_turn_trace(turn_result)
 
         st.session_state.chat_turns.append(turn_result)
+        if len(st.session_state.chat_turns) > MAX_CHAT_TURNS:
+            st.session_state.chat_turns = st.session_state.chat_turns[-MAX_CHAT_TURNS:]
 
 # =====================================================================
 # TAB 2: TOKENISASI TRANSFORMER

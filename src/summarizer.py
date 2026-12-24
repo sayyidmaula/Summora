@@ -12,7 +12,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
-from rouge_score import rouge_scorer
+
+try:
+    from rouge_score import rouge_scorer
+except ImportError:
+    rouge_scorer = None  # type: ignore[assignment]
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 SUPPORTED_MODELS: Dict[str, Dict[str, str]] = {
     "indonlp/cendol-mt5-small-inst": {
@@ -56,21 +62,77 @@ STOPWORDS_LITE = {
 }
 
 
+def _read_cgroup_memory_limit_bytes() -> Optional[int]:
+    """Read Linux container cgroup memory limit (v2 or v1) if running inside Docker/K8s."""
+    cgroup_paths = (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory.high"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    )
+    limits: List[int] = []
+    # Ignore Linux cgroup "unlimited" sentinel values (>= 1 PB)
+    max_sane_bytes = 1 << 50
+    for path in cgroup_paths:
+        try:
+            if not path.exists():
+                continue
+            raw = path.read_text(encoding="utf-8").strip()
+            if not raw or raw == "max":
+                continue
+            val = int(raw)
+            if 0 < val < max_sane_bytes:
+                limits.append(val)
+        except Exception:
+            continue
+    return min(limits) if limits else None
+
+
 def get_available_ram_gb() -> float:
-    """Return total system RAM in GB (used to detect low-RAM cloud tiers)."""
+    """Return effective RAM limit in GB, respecting Linux container cgroups (e.g., Streamlit Cloud)."""
+    host_bytes: Optional[int] = None
     try:
         import psutil
 
-        return round(psutil.virtual_memory().total / (1024 ** 3), 2)
+        host_bytes = int(psutil.virtual_memory().total)
     except Exception:
-        return 8.0
+        host_bytes = None
+
+    cgroup_bytes = _read_cgroup_memory_limit_bytes()
+    candidates = [b for b in (host_bytes, cgroup_bytes) if b is not None and b > 0]
+    if not candidates:
+        return 1.0 if is_streamlit_cloud() else 8.0
+    return round(min(candidates) / (1024 ** 3), 2)
+
+
+def is_streamlit_cloud() -> bool:
+    """Detect whether the app is running inside Streamlit Community Cloud."""
+    if os.environ.get("STREAMLIT_SHARING_MODE") or os.environ.get("IS_STREAMLIT_CLOUD"):
+        return True
+    if os.environ.get("HOME", "") in ("/home/adminuser", "/home/appuser"):
+        return True
+    try:
+        resolved = str(Path(__file__).resolve())
+        if resolved.startswith("/mount/src/") or Path("/mount/src").exists():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def has_local_ml_stack() -> bool:
+    """Return True if local PyTorch is installed and importable."""
+    return importlib.util.find_spec("torch") is not None
 
 
 def is_low_memory_environment(threshold_gb: float = 3.5) -> bool:
     """Detect memory-constrained hosts such as Streamlit Community Cloud free tier (~1 GB)."""
+    if os.environ.get("SUMMORA_CLOUD_MODE", "").strip() == "1":
+        return True
+    if not has_local_ml_stack():
+        return True
     if os.environ.get("SUMMORA_FORCE_LOCAL", "").strip() == "1":
         return False
-    if os.environ.get("SUMMORA_CLOUD_MODE", "").strip() == "1":
+    if is_streamlit_cloud():
         return True
     return get_available_ram_gb() < threshold_gb
 
@@ -81,28 +143,53 @@ def get_hf_token() -> Optional[str]:
     return token or None
 
 
-def load_finetune_reports(summary_path: Path = Path("models/finetune_summary.json")) -> List[Dict[str, Any]]:
+def resolve_project_path(relative_or_abs: str | Path) -> Path:
+    """Resolve a project asset path reliably regardless of current working directory."""
+    p = Path(relative_or_abs)
+    if p.is_absolute() or p.exists():
+        return p
+    return PROJECT_ROOT / p
+
+
+def load_finetune_reports(summary_path: Optional[Path] = None) -> List[Dict[str, Any]]:
     """Load saved LoRA fine-tuning metrics reports if available."""
-    if not summary_path.exists():
+    target = resolve_project_path(summary_path or Path("models/finetune_summary.json"))
+    if not target.exists():
         return []
     try:
-        return json.loads(summary_path.read_text(encoding="utf-8"))
+        return json.loads(target.read_text(encoding="utf-8"))
     except Exception:
         return []
 
 
 def extractive_fallback_summary(text: str, max_sentences: int = 3) -> str:
-    """Low-memory extractive summarizer (term-frequency + position scoring) for cloud free tier."""
-    # Extract document body if wrapped in an instruction prompt
-    body = text
-    if "\n\n" in text:
-        parts = [p.strip() for p in text.split("\n\n") if p.strip()]
+    """Low-memory query-aware extractive summarizer (TF + position + query overlap) for cloud free tier."""
+    body = text.strip()
+    query_text = ""
+
+    # Parse question or instruction cues if text is wrapped in a prompt template
+    q_match = re.search(r"(?:Pertanyaan|Question)\s*:\s*(.+?)(?:\n(?:Jawaban|Answer)\s*:|$)", body, flags=re.IGNORECASE | re.DOTALL)
+    if q_match:
+        query_text = q_match.group(1).strip()
+
+    if "\n\n" in body:
+        parts = [p.strip() for p in body.split("\n\n") if p.strip()]
         if len(parts) >= 2:
-            candidates = [p for p in parts if not p.endswith(":")]
+            # First part is usually the instruction header; capture keywords from it if no explicit question
+            if not query_text:
+                query_text = parts[0]
+            candidates = [
+                p for p in parts
+                if not p.endswith(":")
+                and not re.match(r"^(?:Pertanyaan|Question)\s*:", p, flags=re.IGNORECASE)
+            ]
             if candidates:
                 body = max(candidates, key=len)
 
-    raw_sentences = re.split(r"(?<=[.!?])\s+", body.strip())
+    # Strip prompt body prefixes like "Dokumen:" or "Document:"
+    body = re.sub(r"^(?:Dokumen|Document)\s*:\s*", "", body, flags=re.IGNORECASE).strip()
+
+    raw_sentences = re.split(r"(?<=[.!?])\s+", body)
     sentences = [s.strip() for s in raw_sentences if len(s.strip()) > 20]
     if not sentences:
         return body[:450].strip()
@@ -117,6 +204,19 @@ def extractive_fallback_summary(text: str, max_sentences: int = 3) -> str:
     if not freq:
         return " ".join(sentences[:max_sentences])
 
+    query_tokens = {
+        t for t in re.findall(r"[a-zA-Z0-9]+", query_text.lower())
+        if len(t) > 2 and t not in STOPWORDS_LITE
+    }
+    # Ignore generic prompt boiler-plate words when computing query overlap
+    prompt_boilerplate = {
+        "berdasarkan", "kutipan", "dokumen", "akademik", "berikut", "jawablah",
+        "pertanyaan", "secara", "jelas", "akurat", "jelaskan", "inti", "penelitian",
+        "sebutkan", "poin", "utama", "singkat", "answer", "following", "question",
+        "based", "academic", "document", "excerpt", "explain", "core",
+    }
+    query_focus = query_tokens - prompt_boilerplate
+
     scored = []
     for idx, sent in enumerate(sentences):
         stoks = [
@@ -125,9 +225,12 @@ def extractive_fallback_summary(text: str, max_sentences: int = 3) -> str:
         ]
         if not stoks:
             continue
-        tf_score = sum(freq[t] for t in set(stoks)) / (len(stoks) ** 0.5)
+        unique_stoks = set(stoks)
+        tf_score = sum(freq[t] for t in unique_stoks) / (len(stoks) ** 0.5)
+        query_overlap = len(unique_stoks & query_focus)
+        query_bonus = 1.0 + (0.65 * query_overlap)
         pos_bonus = 1.25 if idx == 0 else (1.1 if idx == len(sentences) - 1 else 1.0)
-        scored.append((tf_score * pos_bonus, idx, sent))
+        scored.append((tf_score * pos_bonus * query_bonus, idx, sent))
 
     top = sorted(scored, key=lambda item: -item[0])[:max_sentences]
     top.sort(key=lambda item: item[1])
@@ -163,14 +266,23 @@ class SummoraTransformerEngine:
         return "local_pytorch"
 
     def load_tokenizer(self) -> Any:
-        """Lazy-load and cache the Hugging Face tokenizer (preferring local cache first)."""
+        """Lazy-load and cache the Hugging Face tokenizer (preferring low-RAM SentencePiece for mT5)."""
         if self.tokenizer is None:
             from transformers import AutoTokenizer
 
+            is_mt5 = "mT5" in self.meta["family"]
+            # SentencePiece slow tokenizer uses ~20 MB RAM vs >120 MB for T5TokenizerFast (250k vocab)
+            extra_kwargs: Dict[str, Any] = {"use_fast": False} if is_mt5 else {}
+
             try:
-                self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, local_files_only=True)
-            except OSError:
-                self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+                self.tokenizer = AutoTokenizer.from_pretrained(
+                    self.model_name, local_files_only=True, **extra_kwargs
+                )
+            except Exception:
+                try:
+                    self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, **extra_kwargs)
+                except Exception:
+                    self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         return self.tokenizer
 
     def load_model(self) -> Any:
@@ -196,7 +308,7 @@ class SummoraTransformerEngine:
             except OSError:
                 base_model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name, **load_kwargs)
 
-            adapter_path = Path(self.meta.get("adapter_dir", ""))
+            adapter_path = resolve_project_path(self.meta.get("adapter_dir", ""))
             if (
                 self.use_lora
                 and (adapter_path / "adapter_config.json").exists()
@@ -306,27 +418,37 @@ class SummoraTransformerEngine:
         return f"Jelaskan inti penelitian, metode yang diusulkan, dan kesimpulan utama dari dokumen akademik berikut:\n\n{context}\n\nRingkasan:"
 
     def _generate_via_hf_api(self, prompt: str, max_new_tokens: int) -> Optional[str]:
-        """Run remote inference on Hugging Face Inference API to keep local RAM tiny."""
+        """Run remote inference on Hugging Face Inference Router API to keep local RAM tiny."""
         if not self.hf_token:
             return None
-        url = f"https://api-inference.huggingface.co/models/{self.model_name}"
+        endpoints = (
+            f"https://router.huggingface.co/hf-inference/models/{self.model_name}",
+            f"https://api-inference.huggingface.co/models/{self.model_name}",
+        )
         headers = {"Authorization": f"Bearer {self.hf_token}"}
         payload = {
             "inputs": prompt,
             "parameters": {"max_new_tokens": max_new_tokens, "do_sample": False},
             "options": {"wait_for_model": True},
         }
-        try:
-            resp = requests.post(url, headers=headers, json=payload, timeout=45)
-            if not resp.ok:
-                return None
-            data = resp.json()
-            if isinstance(data, list) and data:
-                first = data[0]
-                if isinstance(first, dict):
-                    return str(first.get("generated_text") or first.get("summary_text") or "").strip() or None
-        except Exception:
-            return None
+        for url in endpoints:
+            try:
+                resp = requests.post(url, headers=headers, json=payload, timeout=30)
+                if not resp.ok:
+                    continue
+                data = resp.json()
+                if isinstance(data, list) and data:
+                    first = data[0]
+                    if isinstance(first, dict):
+                        text_out = str(first.get("generated_text") or first.get("summary_text") or "").strip()
+                        if text_out:
+                            return text_out
+                elif isinstance(data, dict):
+                    text_out = str(data.get("generated_text") or data.get("summary_text") or "").strip()
+                    if text_out:
+                        return text_out
+            except Exception:
+                continue
         return None
 
     def generate_text(
@@ -381,10 +503,51 @@ class SummoraTransformerEngine:
         if not prediction.strip() or not reference.strip():
             return {"rouge1": 0.0, "rouge2": 0.0, "rougeL": 0.0}
 
-        scorer = rouge_scorer.RougeScorer(["rouge1", "rouge2", "rougeL"], use_stemmer=True)
-        scores = scorer.score(reference, prediction)
-        return {
-            "rouge1": round(scores["rouge1"].fmeasure * 100, 2),
-            "rouge2": round(scores["rouge2"].fmeasure * 100, 2),
-            "rougeL": round(scores["rougeL"].fmeasure * 100, 2),
-        }
+        if rouge_scorer is not None:
+            scorer = rouge_scorer.RougeScorer(["rouge1", "rouge2", "rougeL"], use_stemmer=True)
+            scores = scorer.score(reference, prediction)
+            return {
+                "rouge1": round(scores["rouge1"].fmeasure * 100, 2),
+                "rouge2": round(scores["rouge2"].fmeasure * 100, 2),
+                "rougeL": round(scores["rougeL"].fmeasure * 100, 2),
+            }
+
+        # Pure-Python fallback if rouge_score package is not installed
+        pred_tokens = re.findall(r"[a-zA-Z0-9]+", prediction.lower())
+        ref_tokens = re.findall(r"[a-zA-Z0-9]+", reference.lower())
+        if not pred_tokens or not ref_tokens:
+            return {"rouge1": 0.0, "rouge2": 0.0, "rougeL": 0.0}
+
+        def _ngram_f1(n: int) -> float:
+            p_ngrams = Counter(tuple(pred_tokens[i : i + n]) for i in range(len(pred_tokens) - n + 1))
+            r_ngrams = Counter(tuple(ref_tokens[i : i + n]) for i in range(len(ref_tokens) - n + 1))
+            if not p_ngrams or not r_ngrams:
+                return 0.0
+            overlap = sum((p_ngrams & r_ngrams).values())
+            if overlap == 0:
+                return 0.0
+            prec = overlap / sum(p_ngrams.values())
+            rec = overlap / sum(r_ngrams.values())
+            return round((2 * prec * rec / (prec + rec)) * 100, 2)
+
+        # LCS length for ROUGE-L
+        m, n_len = len(ref_tokens), len(pred_tokens)
+        prev = [0] * (n_len + 1)
+        for i in range(1, m + 1):
+            curr = [0] * (n_len + 1)
+            r_tok = ref_tokens[i - 1]
+            for j in range(1, n_len + 1):
+                if r_tok == pred_tokens[j - 1]:
+                    curr[j] = prev[j - 1] + 1
+                else:
+                    curr[j] = max(prev[j], curr[j - 1])
+            prev = curr
+        lcs = prev[n_len]
+        if lcs == 0:
+            rouge_l = 0.0
+        else:
+            prec_l = lcs / n_len
+            rec_l = lcs / m
+            rouge_l = round((2 * prec_l * rec_l / (prec_l + rec_l)) * 100, 2)
+
+        return {"rouge1": _ngram_f1(1), "rouge2": _ngram_f1(2), "rougeL": rouge_l}

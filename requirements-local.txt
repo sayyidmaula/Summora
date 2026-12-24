@@ -1,0 +1,5 @@
+# Full local dependencies including PyTorch + PEFT LoRA for local inference & fine-tuning
+-r requirements.txt
+torch>=2.2.0
+peft>=0.13.0
+accelerate>=0.30.0

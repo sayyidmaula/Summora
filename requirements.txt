@@ -1,10 +1,9 @@
---extra-index-url https://download.pytorch.org/whl/cpu
+# Lightweight dependencies for Streamlit Community Cloud (<= 1 GB RAM)
+# For full local PyTorch + LoRA inference & fine-tuning, use: pip install -r requirements-local.txt
 streamlit>=1.38.0
-transformers>=4.41.0
-torch>=2.2.0
+transformers>=4.41.0,<5.0.0
 sentencepiece>=0.2.0
 protobuf>=4.25.0
-peft>=0.13.0
 rouge-score>=0.1.2
 pypdf>=4.2.0
 pandas>=2.1.0

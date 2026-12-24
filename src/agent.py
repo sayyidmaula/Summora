@@ -24,6 +24,7 @@ class AgentTurnResult:
     latency_seconds: float
     prompt_used: str = ""
     model_name: str = ""
+    backend_mode: str = ""
 
 
 class SummoraAgent:
@@ -113,7 +114,17 @@ class SummoraAgent:
             )
             chunk_summaries.append(summary_piece)
 
-        combined = " ".join(chunk_summaries).strip()
+        # Deduplicate repeated sentences caused by overlapping chunks
+        seen: set[str] = set()
+        unique_sentences: List[str] = []
+        for piece in chunk_summaries:
+            for sent in re.split(r"(?<=[.!?])\s+", piece.strip()):
+                norm = sent.strip()
+                if norm and norm.lower() not in seen:
+                    seen.add(norm.lower())
+                    unique_sentences.append(norm)
+
+        combined = " ".join(unique_sentences).strip()
         return combined, last_prompt
 
     def respond(self, user_query: str) -> AgentTurnResult:
@@ -145,6 +156,7 @@ class SummoraAgent:
                 raw_generation=reply,
                 latency_seconds=round(time.perf_counter() - start_time, 3),
                 model_name=self.engine.model_name,
+                backend_mode=self.engine.backend_mode,
             )
             self.history.append(result)
             return result
@@ -162,6 +174,7 @@ class SummoraAgent:
                 raw_generation="",
                 latency_seconds=round(time.perf_counter() - start_time, 3),
                 model_name=self.engine.model_name,
+                backend_mode=self.engine.backend_mode,
             )
             self.history.append(result)
             return result
@@ -219,6 +232,7 @@ class SummoraAgent:
             latency_seconds=round(time.perf_counter() - start_time, 3),
             prompt_used=prompt_used,
             model_name=self.engine.model_name,
+            backend_mode=self.engine.backend_mode,
         )
         self.history.append(result)
         return result

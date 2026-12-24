@@ -62,9 +62,14 @@ Summora/
    ```
 
 2. **Install dependensi:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+   - Untuk mode ringan (sama seperti Streamlit Cloud):
+     ```bash
+     pip install -r requirements.txt
+     ```
+   - Untuk inferensi lokal penuh menggunakan PyTorch + LoRA adapter (atau fine-tuning):
+     ```bash
+     pip install -r requirements-local.txt
+     ```
 
 3. **Jalankan aplikasi Streamlit:**
    ```bash

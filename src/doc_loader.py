@@ -22,7 +22,7 @@ def clean_academic_text(text: str) -> str:
     return text.strip()
 
 
-def load_text_from_file(uploaded_file) -> str:
+def load_text_from_file(uploaded_file, max_pdf_pages: int = 60, max_chars: int = 150_000) -> str:
     """Extract plain text from an uploaded PDF, TXT, or Markdown file-like object."""
     name = getattr(uploaded_file, "name", "").lower()
     raw_bytes = uploaded_file.read()
@@ -32,18 +32,22 @@ def load_text_from_file(uploaded_file) -> str:
 
         reader = PdfReader(io.BytesIO(raw_bytes))
         pages: List[str] = []
-        for page in reader.pages:
+        total_chars = 0
+        for page in reader.pages[:max_pdf_pages]:
             page_text = page.extract_text() or ""
             if page_text.strip():
                 pages.append(page_text)
-        return clean_academic_text("\n\n".join(pages))
+                total_chars += len(page_text)
+                if total_chars >= max_chars:
+                    break
+        return clean_academic_text("\n\n".join(pages))[:max_chars]
 
     for encoding in ("utf-8", "latin-1"):
         try:
-            return clean_academic_text(raw_bytes.decode(encoding))
+            return clean_academic_text(raw_bytes.decode(encoding))[:max_chars]
         except UnicodeDecodeError:
             continue
-    return clean_academic_text(raw_bytes.decode("utf-8", errors="ignore"))
+    return clean_academic_text(raw_bytes.decode("utf-8", errors="ignore"))[:max_chars]
 
 
 def get_document_stats(text: str) -> Dict[str, int | float]:

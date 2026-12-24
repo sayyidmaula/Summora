@@ -1,8 +1,10 @@
 """Unit tests for Summora NLU, document loader, and agent context retrieval."""
 
 import json
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from src.agent import SummoraAgent
 from src.doc_loader import chunk_text_by_words, clean_academic_text, get_document_stats
@@ -11,6 +13,8 @@ from src.summarizer import (
     SUPPORTED_MODELS,
     SummoraTransformerEngine,
     extractive_fallback_summary,
+    get_available_ram_gb,
+    is_low_memory_environment,
     load_finetune_reports,
 )
 
@@ -101,6 +105,45 @@ class TestSummoraCore(unittest.TestCase):
         self.assertTrue(len(summary) > 30)
         out = engine.generate_text(f"Ringkaslah:\n\n{sample_text}\n\nRingkasan:", max_new_tokens=100)
         self.assertTrue(len(out) > 30)
+
+    def test_cloud_detection_respects_cgroup_and_streamlit_cloud(self) -> None:
+        # Simulate Streamlit Cloud container (high host RAM, 1 GB cgroup cap)
+        with mock.patch("src.summarizer._read_cgroup_memory_limit_bytes", return_value=1024 ** 3):
+            ram_gb = get_available_ram_gb()
+            self.assertLessEqual(ram_gb, 1.0)
+
+        with mock.patch("src.summarizer.has_local_ml_stack", return_value=False):
+            self.assertTrue(is_low_memory_environment())
+
+        with (
+            mock.patch.dict(os.environ, {"SUMMORA_FORCE_LOCAL": "", "SUMMORA_CLOUD_MODE": ""}),
+            mock.patch("src.summarizer.has_local_ml_stack", return_value=True),
+            mock.patch("src.summarizer.is_streamlit_cloud", return_value=True),
+            mock.patch("src.summarizer.get_available_ram_gb", return_value=64.0),
+        ):
+            self.assertTrue(is_low_memory_environment())
+
+    def test_extractive_qa_strips_prefix_and_matches_query(self) -> None:
+        doc = (
+            "Pertumbuhan publikasi ilmiah membuat mahasiswa mengalami kelebihan informasi. "
+            "Algoritma beam search dengan 4 beam dan no-repeat n-gram blocking digunakan untuk menjaga kualitas teks. "
+            "Sistem dapat diakses langsung melalui antarmuka web Streamlit."
+        )
+        prompt = (
+            "Berdasarkan kutipan dokumen akademik berikut, jawablah pertanyaan secara jelas dan akurat.\n\n"
+            f"Dokumen:\n{doc}\n\nPertanyaan: Algoritma apa yang digunakan untuk menjaga kualitas teks?\nJawaban:"
+        )
+        ans = extractive_fallback_summary(prompt, max_sentences=1)
+        self.assertFalse(ans.startswith("Dokumen:"))
+        self.assertIn("beam search", ans.lower())
+
+    def test_rouge_computation(self) -> None:
+        scores = SummoraTransformerEngine.compute_rouge(
+            "Model Cendol mT5-small meringkas dokumen akademik Indonesia dengan akurat.",
+            "Model Cendol mT5-small meringkas dokumen ilmiah Indonesia secara akurat.",
+        )
+        self.assertGreater(scores["rouge1"], 50.0)
+        self.assertGreater(scores["rougeL"], 50.0)
 
 
 if __name__ == "__main__":
